@@ -350,6 +350,7 @@ export default (
     },
     [`.${contentText}`]: {
       color: variables.diffViewerTitleColor,
+      margin: 0,
     },
   });
 
