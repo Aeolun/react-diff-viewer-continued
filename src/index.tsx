@@ -13,6 +13,12 @@ import {
   computeLineInformationWorker,
   computeDiff,
 } from "./compute-lines.js";
+import { ChevronDown, ChevronUp } from "./chevron.js";
+import {
+  type ChangeHunkIndex,
+  computeChangeHunks,
+  getAdjacentHunkIndex,
+} from "./diff-navigation.js";
 import { Expand } from "./expand.js";
 import computeStyles, {
   type ReactDiffViewerStyles,
@@ -374,6 +380,18 @@ export interface ReactDiffViewerProps {
    * types (`keyword`, `string`, `tag`, ...) plus `default`.
    */
   highlightTheme?: HighlightTheme
+  /**
+   * Show previous/next change buttons and a "change N of M" counter in the
+   * summary bar. The same navigation is available through the
+   * `goToNextDiff()`, `goToPreviousDiff()` and `goToDiff(index)` instance
+   * methods, e.g. to bind keyboard shortcuts.
+   */
+  showDiffNavigation?: boolean
+  /**
+   * Called after navigation moves to a change, with the zero-based index of
+   * that change and the total number of changes.
+   */
+  onDiffNavigate?: (index: number, total: number) => void
 }
 
 export interface ReactDiffViewerState {
@@ -396,6 +414,8 @@ export interface ReactDiffViewerState {
     left: Map<number, LineTokens>;
     right: Map<number, LineTokens>;
   } | null;
+  // Index of the change hunk last navigated to, or null before any navigation.
+  activeDiffIndex: number | null;
 }
 
 class DiffViewer extends React.Component<
@@ -417,6 +437,8 @@ class DiffViewer extends React.Component<
   private resizeObserver: ResizeObserver | null = null;
   private scrollDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastRenderedRange: { start: number; end: number } = { start: 0, end: Infinity };
+  // Change hunks for the current diff, cached by lineInformation identity.
+  private changeHunks: (ChangeHunkIndex & { source: LineInformation[] }) | null = null;
 
   public static defaultProps: ReactDiffViewerProps = {
     oldValue: "",
@@ -449,6 +471,7 @@ class DiffViewer extends React.Component<
       cumulativeOffsets: null,
       isScrolling: false,
       highlightResult: null,
+      activeDiffIndex: null,
     };
   }
 
@@ -496,6 +519,113 @@ class DiffViewer extends React.Component<
       return true;
     }
     return false;
+  };
+
+  /**
+   * Returns the number of changes (runs of consecutive added/removed/changed
+   * lines) that `goToNextDiff`/`goToPreviousDiff` move between. Returns 0 while
+   * the diff is still being computed.
+   */
+  public getDiffCount = (): number => this.getChangeHunks().hunks.length;
+
+  /**
+   * Scrolls to the next change and marks it active. Starts at the first change
+   * when nothing is active yet. Returns `false` when already at the last change.
+   */
+  public goToNextDiff = (): boolean => this.goToAdjacentDiff(1);
+
+  /**
+   * Scrolls to the previous change and marks it active. Starts at the last
+   * change when nothing is active yet. Returns `false` when already at the first
+   * change.
+   */
+  public goToPreviousDiff = (): boolean => this.goToAdjacentDiff(-1);
+
+  /**
+   * Scrolls to the change at `index` (zero-based) and marks it active. Returns
+   * `false` if there is no change at that index.
+   */
+  public goToDiff = (index: number): boolean => {
+    const { hunks } = this.getChangeHunks();
+    if (!Number.isInteger(index) || index < 0 || index >= hunks.length) {
+      return false;
+    }
+    this.setState({ activeDiffIndex: index }, () => {
+      this.scrollToLine(hunks[index].startLine);
+      this.props.onDiffNavigate?.(index, hunks.length);
+    });
+    return true;
+  };
+
+  private goToAdjacentDiff = (direction: 1 | -1): boolean => {
+    const target = getAdjacentHunkIndex(
+      this.state.activeDiffIndex,
+      this.getChangeHunks().hunks.length,
+      direction,
+    );
+    return target === null ? false : this.goToDiff(target);
+  };
+
+  /**
+   * Change hunks of the current diff, recomputed only when the computed line
+   * information changes. Pass `lineInformation` when it is already at hand to
+   * skip the cache-key lookup.
+   */
+  private getChangeHunks = (
+    lineInformation: LineInformation[] | undefined = this.state
+      .computedDiffResult[this.getMemoisedKey()]?.lineInformation,
+  ): ChangeHunkIndex => {
+    if (!lineInformation) {
+      return { hunks: [], lineToHunk: new Int32Array(0) };
+    }
+    if (this.changeHunks?.source !== lineInformation) {
+      this.changeHunks = {
+        ...computeChangeHunks(lineInformation),
+        source: lineInformation,
+      };
+    }
+    return this.changeHunks;
+  };
+
+  /**
+   * Scrolls the viewer so the given line is in view. With `infiniteLoading`
+   * the row may not be mounted yet, so its position is derived from the same
+   * row offsets the virtualizer uses; otherwise the mounted row is scrolled
+   * into view directly.
+   */
+  private scrollToLine = (lineIndex: number): void => {
+    const container = this.state.scrollableContainerRef.current;
+    if (!container) return;
+
+    if (!this.props.infiniteLoading) {
+      const row = container.querySelector<HTMLElement>(
+        `tr[data-line-index="${lineIndex}"]`,
+      );
+      row?.scrollIntoView?.({ block: "center" });
+      return;
+    }
+
+    const { lineInformation, lineBlocks, blocks } =
+      this.state.computedDiffResult[this.getMemoisedKey()] ?? {};
+    if (!lineInformation) return;
+    const { lineToRowMap } = this.computeLineToRowMap(
+      lineInformation,
+      lineBlocks,
+      blocks,
+    );
+    const rowIndex = lineToRowMap.get(lineIndex);
+    if (rowIndex === undefined) return;
+
+    const { cumulativeOffsets } = this.state;
+    const rowTop = cumulativeOffsets
+      ? cumulativeOffsets[rowIndex] ?? 0
+      : rowIndex * DiffViewer.ESTIMATED_ROW_HEIGHT;
+    // Content starts below the sticky header, which also covers the top of the
+    // viewport, so the two cancel out. Put the row a third of the way down the
+    // visible area so the context lines above it stay in view.
+    const visibleHeight = container.clientHeight - this.getStickyHeaderHeight();
+    container.scrollTop = Math.max(0, rowTop - Math.max(0, visibleHeight) / 3);
+    this.onScroll();
   };
 
   /**
@@ -1004,7 +1134,7 @@ class DiffViewer extends React.Component<
     const { leftValue, rightValue } = this.getWordDiffValues(left, right, index);
 
     return (
-      <tr key={index} className={this.styles.line}>
+      <tr key={index} {...this.getRowProps(index)}>
         {this.renderLine(
           left.lineNumber,
           left.type,
@@ -1040,7 +1170,7 @@ class DiffViewer extends React.Component<
     if (left.type === DiffType.REMOVED && right.type === DiffType.ADDED) {
       return (
         <React.Fragment key={index}>
-          <tr className={this.styles.line}>
+          <tr {...this.getRowProps(index)}>
             {this.renderLine(
               left.lineNumber,
               left.type,
@@ -1049,7 +1179,7 @@ class DiffViewer extends React.Component<
               null,
             )}
           </tr>
-          <tr className={this.styles.line}>
+          <tr className={this.getRowProps(index).className}>
             {this.renderLine(
               null,
               right.type,
@@ -1092,10 +1222,30 @@ class DiffViewer extends React.Component<
     }
 
     return (
-      <tr key={index} className={this.styles.line}>
+      <tr key={index} {...this.getRowProps(index)}>
         {content}
       </tr>
     );
+  };
+
+  /**
+   * Class name and data attributes for the row(s) of a line. Rows carry their
+   * line index so navigation can find them, and rows that belong to the active
+   * change get the `activeDiff` style.
+   */
+  private getRowProps = (
+    lineIndex: number,
+  ): { className: string; "data-line-index": number } => {
+    // renderDiff refreshes the hunk cache before rendering any row, so read it
+    // directly instead of recomputing the (expensive) cache key per row.
+    const { activeDiffIndex } = this.state;
+    const isActive =
+      activeDiffIndex !== null &&
+      this.changeHunks?.lineToHunk[lineIndex] === activeDiffIndex;
+    return {
+      className: cn(this.styles.line, { [this.styles.activeDiff]: isActive }),
+      "data-line-index": lineIndex,
+    };
   };
 
   /**
@@ -1449,6 +1599,51 @@ class DiffViewer extends React.Component<
   }
 
   /**
+   * Maps each line index to the index of the row it renders as. This accounts
+   * for code folding, where some lines don't render or render as fold
+   * indicators.
+   */
+  private computeLineToRowMap = (
+    lineInformation: LineInformation[],
+    lineBlocks: Record<number, number>,
+    blocks: Block[],
+  ): { lineToRowMap: Map<number, number>; totalRenderedRows: number } => {
+    const { showDiffOnly } = this.props;
+    const { expandedBlocks } = this.state;
+    const lineToRowMap: Map<number, number> = new Map();
+    const seenBlocks = new Set<number>();
+    let currentRow = 0;
+
+    for (let i = 0; i < lineInformation.length; i++) {
+      const blockIndex = lineBlocks[i];
+
+      if (showDiffOnly && blockIndex !== undefined) {
+        if (!expandedBlocks.includes(blockIndex)) {
+          // Line is in a collapsed block
+          const lastLineOfBlock = blocks[blockIndex].endLine === i;
+          if (!seenBlocks.has(blockIndex) && lastLineOfBlock) {
+            // This line renders as a fold indicator
+            seenBlocks.add(blockIndex);
+            lineToRowMap.set(i, currentRow);
+            currentRow++;
+          }
+          // Other lines in collapsed block don't render
+        } else {
+          // Block is expanded, line renders normally
+          lineToRowMap.set(i, currentRow);
+          currentRow++;
+        }
+      } else {
+        // Not in a block or showDiffOnly is false, line renders normally
+        lineToRowMap.set(i, currentRow);
+        currentRow++;
+      }
+    }
+
+    return { lineToRowMap, totalRenderedRows: currentRow };
+  };
+
+  /**
    * Generates the entire diff view with virtualization support.
    */
   private renderDiff = (): {
@@ -1476,6 +1671,7 @@ class DiffViewer extends React.Component<
     const { computedDiffResult, expandedBlocks, visibleStartRow, scrollableContainerRef, cumulativeOffsets } = this.state
     const cacheKey = this.getMemoisedKey()
     const { lineInformation = [], lineBlocks = [], blocks = [] } = computedDiffResult[cacheKey] ?? {}
+    this.getChangeHunks(lineInformation);
 
     // Calculate visible range for virtualization
     let visibleRowStart = 0;
@@ -1516,45 +1712,17 @@ class DiffViewer extends React.Component<
     }
 
     // First pass: build a map of lineIndex -> renderedRowIndex
-    // This accounts for code folding where some lines don't render or render as fold indicators
-    const lineToRowMap: Map<number, number> = new Map();
-    const seenBlocks = new Set<number>();
-    let currentRow = 0;
-
-    for (let i = 0; i < lineInformation.length; i++) {
-      const blockIndex = lineBlocks[i];
-
-      if (showDiffOnly && blockIndex !== undefined) {
-        if (!expandedBlocks.includes(blockIndex)) {
-          // Line is in a collapsed block
-          const lastLineOfBlock = blocks[blockIndex].endLine === i;
-          if (!seenBlocks.has(blockIndex) && lastLineOfBlock) {
-            // This line renders as a fold indicator
-            seenBlocks.add(blockIndex);
-            lineToRowMap.set(i, currentRow);
-            currentRow++;
-          }
-          // Other lines in collapsed block don't render
-        } else {
-          // Block is expanded, line renders normally
-          lineToRowMap.set(i, currentRow);
-          currentRow++;
-        }
-      } else {
-        // Not in a block or showDiffOnly is false, line renders normally
-        lineToRowMap.set(i, currentRow);
-        currentRow++;
-      }
-    }
-
-    const totalRenderedRows = currentRow;
+    const { lineToRowMap, totalRenderedRows } = this.computeLineToRowMap(
+      lineInformation,
+      lineBlocks,
+      blocks,
+    );
 
     // Second pass: render only lines in the visible range
     const diffNodes: ReactElement[] = [];
     let topPadding = 0;
     let firstVisibleFound = false;
     let lastRenderedRowIndex = -1;
-    seenBlocks.clear();
 
     for (let lineIndex = 0; lineIndex < lineInformation.length; lineIndex++) {
       const line = lineInformation[lineIndex];
@@ -1678,6 +1846,7 @@ class DiffViewer extends React.Component<
         isLoading: true,
         visibleStartRow: 0,
         cumulativeOffsets: null as number[] | null,
+        activeDiffIndex: null,
       }))
       this.memoisedCompute();
     } else if (
@@ -1715,6 +1884,48 @@ class DiffViewer extends React.Component<
       clearTimeout(this.scrollDebounceTimer);
     }
   }
+
+  /**
+   * Previous/next change controls shown in the summary bar when
+   * `showDiffNavigation` is set.
+   */
+  private renderDiffNavigation = (): ReactElement => {
+    // Called from render() after renderDiff, which refreshed the hunk cache.
+    const total = this.changeHunks?.hunks.length ?? 0;
+    const { activeDiffIndex } = this.state;
+    const active = activeDiffIndex !== null && activeDiffIndex < total ? activeDiffIndex : null;
+    const canGoPrevious = total > 0 && (active === null || active > 0);
+    const canGoNext = total > 0 && (active === null || active < total - 1);
+    const label = active === null
+      ? `${total} ${total === 1 ? "change" : "changes"}`
+      : `${active + 1} of ${total}`;
+
+    return (
+      <div className={this.styles.diffNavigation}>
+        <span aria-live="polite">{label}</span>
+        <button
+          type="button"
+          className={this.styles.diffNavigationButton}
+          aria-label="Previous change"
+          title="Previous change"
+          disabled={!canGoPrevious}
+          onClick={() => this.goToPreviousDiff()}
+        >
+          <ChevronUp />
+        </button>
+        <button
+          type="button"
+          className={this.styles.diffNavigationButton}
+          aria-label="Next change"
+          title="Next change"
+          disabled={!canGoNext}
+          onClick={() => this.goToNextDiff()}
+        >
+          <ChevronDown />
+        </button>
+      </div>
+    );
+  };
 
   public render = (): ReactElement => {
     const {
@@ -1878,6 +2089,7 @@ class DiffViewer extends React.Component<
                 {totalChanges}
                 <div style={{ display: "flex", gap: "1px" }}>{blocks}</div>
                 {this.props.summary ? <span>{this.props.summary}</span> : null}
+                {this.props.showDiffNavigation && this.renderDiffNavigation()}
               </div>
             )}
             {(leftTitle || rightTitle) && (
