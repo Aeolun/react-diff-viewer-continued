@@ -95,11 +95,40 @@ class Diff extends PureComponent {
 | infiniteLoading           | `{ pageSize: number, containerHeight: string, overscan?: number }` | `undefined`        | Enable virtualization for large diffs. When enabled, only visible rows are rendered. `containerHeight` sets the scrollable container height (e.g., `'500px'` or `'80vh'`). `overscan` controls how many extra rows to render above and below the viewport (default `20`).                                                                                                                                         |
 | loadingElement            | `() => ReactElement`      | `undefined`                    | Function that returns an element to display while the diff is being computed or when content is hidden during fast scrolling. Useful with `infiniteLoading` for large files.                                                                                                                                                                                                                                      |
 | disableWorker             | `boolean`                 | `false`                        | Disable the Web Worker used for diff computation, falling back to synchronous computation on the main thread. Useful when the worker bundle fails to load in certain bundler configurations.                                                                                                                                                                                                                     |
+| showDiffNavigation        | `boolean`                 | `false`                        | Show previous/next change buttons and a change counter in the summary bar. See [Navigating between changes](#navigating-between-changes). |
+| onDiffNavigate            | `(index: number, total: number) => void` | `undefined`     | Called after navigation moves to a change, with its zero-based index and the total number of changes. |
 | nonce                     | `string`                  | `''`                           | Nonce to use for inline styles (for CSP).                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Instance Methods
 
 `resetCodeBlocks()` - Resets the expanded code blocks to its initial state. Returns `true` on successful reset and `false` during unsuccessful reset.
+
+`goToNextDiff()` / `goToPreviousDiff()` - Scrolls to the next or previous change and marks it as active. With nothing active yet, they start at the first or last change. Return `false` when there is no change in that direction.
+
+`goToDiff(index: number)` - Scrolls to the change at the given zero-based index. Returns `false` if it does not exist.
+
+`getDiffCount()` - Returns the number of changes that the methods above move between.
+
+### Navigating between changes
+
+A "change" is a run of consecutive added, removed or modified lines. Set `showDiffNavigation` to get previous/next buttons and a "2 of 7" counter in the summary bar, like the change navigation in an IDE. The active change is marked with an accent bar on its rows (style key `activeDiff`). Navigation works with `infiniteLoading` too: the viewer scrolls to the change even if its rows are not rendered yet.
+
+To wire up your own controls or keyboard shortcuts, use the instance methods through a ref:
+
+```tsx
+const viewer = useRef<ReactDiffViewer>(null);
+
+useEffect(() => {
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey && e.key === "ArrowDown") viewer.current?.goToNextDiff();
+    if (e.altKey && e.key === "ArrowUp") viewer.current?.goToPreviousDiff();
+  };
+  window.addEventListener("keydown", onKeyDown);
+  return () => window.removeEventListener("keydown", onKeyDown);
+}, []);
+
+return <ReactDiffViewer ref={viewer} oldValue={oldCode} newValue={newCode} />;
+```
 
 ## Large Diffs and Performance
 
@@ -411,6 +440,9 @@ const defaultStyles = {
   content?: {}, // style object
   titleBlock?: {}, // style object
   splitView?: {}, // style object
+  activeDiff?: {}, // style object, rows of the change navigated to
+  diffNavigation?: {}, // style object, prev/next change controls
+  diffNavigationButton?: {}, // style object
 }
 ```
 

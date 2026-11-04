@@ -37,6 +37,9 @@ export interface ReactDiffViewerStyles {
   noWrap: string;
   splitView: string;
   allExpandButton: string;
+  activeDiff: string;
+  diffNavigation: string;
+  diffNavigationButton: string;
   block: string;
   blockAddition: string;
   blockDeletion: string;
@@ -104,6 +107,9 @@ export interface ReactDiffViewerStylesOverride {
   titleBlock?: Interpolation;
   splitView?: Interpolation;
   allExpandButton?: Interpolation;
+  activeDiff?: Interpolation;
+  diffNavigation?: Interpolation;
+  diffNavigationButton?: Interpolation;
 }
 
 export const defaultLightThemeVariables: Readonly<
@@ -328,6 +334,48 @@ export default (
     },
     ":focus": {
       outline: `1px ${variables.addedGutterColor} solid`,
+    },
+  });
+
+  // Marks the change most recently navigated to with an accent bar on the
+  // row's first cell, leaving the added/removed backgrounds untouched.
+  const activeDiff = css({
+    label: "active-diff",
+    "& > td:first-of-type": {
+      boxShadow: `inset 3px 0 0 ${variables.diffViewerColor}`,
+    },
+  });
+
+  const diffNavigation = css({
+    label: "diff-navigation",
+    display: "flex",
+    alignItems: "center",
+    gap: "0.25em",
+    marginLeft: "auto",
+    whiteSpace: "nowrap",
+  });
+
+  const diffNavigationButton = css({
+    label: "diff-navigation-button",
+    background: "transparent",
+    border: "none",
+    borderRadius: 4,
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 2,
+    margin: 0,
+    fill: "inherit",
+    ":hover:not(:disabled)": {
+      fill: variables.addedGutterColor,
+    },
+    ":focus-visible": {
+      outline: `1px ${variables.addedGutterColor} solid`,
+    },
+    ":disabled": {
+      cursor: "default",
+      opacity: 0.4,
     },
   });
 
@@ -641,6 +689,9 @@ export default (
     columnHeaders,
     titleBlock,
     allExpandButton,
+    activeDiff,
+    diffNavigation,
+    diffNavigationButton,
   };
 
   const computerOverrideStyles: Record<string, string> = Object.keys(

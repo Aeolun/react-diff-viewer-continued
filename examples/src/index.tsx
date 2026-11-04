@@ -387,6 +387,7 @@ class Example extends Component<{}, ExampleState> {
             }
             useDarkTheme={this.state.theme === 'dark'}
             hideSummary={this.state.hideSummary}
+            showDiffNavigation
             summary={this.state.compareMethod === DiffMethod.JSON ? 'package.json' : 'webpack.config.js'}
             leftTitle={this.state.columnHeaders ? `master@2178133 - pushed 2 hours ago.` : undefined}
             rightTitle={this.state.columnHeaders ? `master@64207ee - pushed 13 hours ago.` : undefined}
