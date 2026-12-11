@@ -33,6 +33,7 @@
   "scripts": {
     "build:worker": "node scripts/build-worker.js",
     "build": "pnpm run build:worker && tsc --project tsconfig.json && tsc --project tsconfig.esm.json",
+    "prepare": "npm run build",
     "build:examples": "vite build examples",
     "publish:examples": "NODE_ENV=production pnpm run build:examples && gh-pages -d examples/dist -r $GITHUB_REPO_URL",
     "publish:examples:local": "NODE_ENV=production pnpm run build:examples && gh-pages -d examples/dist",

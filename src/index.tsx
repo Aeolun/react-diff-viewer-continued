@@ -300,7 +300,7 @@ export interface ReactDiffViewerProps {
   // Show only diff between the two values.
   showDiffOnly?: boolean;
   // Render prop to format final string before displaying them in the UI.
-  renderContent?: (source: string) => ReactElement;
+  renderContent?: (source: string, lineNumber?: number | null | undefined, prefix?: LineNumberPrefix) => ReactElement;
   // Render prop to format code fold message.
   codeFoldMessageRenderer?: (
     totalFoldedLines: number,
@@ -713,7 +713,9 @@ class DiffViewer extends React.Component<
    */
   private renderWordDiff = (
     diffArray: DiffInformation[],
-    renderer?: (chunk: string) => JSX.Element,
+    renderer?: (chunk: string, lineNumber?: number | null | undefined, prefix?: LineNumberPrefix) => JSX.Element,
+    lineNumber?: number | null | undefined,
+    prefix?: LineNumberPrefix
   ): ReactElement[] => {
     const showHighlight = this.shouldHighlightWordDiff();
 
@@ -733,7 +735,7 @@ class DiffViewer extends React.Component<
     // then apply diff styling to preserve proper tokenization.
     if (renderer) {
       // Get the syntax-highlighted content
-      const highlighted = renderer(fullLine);
+      const highlighted = renderer(fullLine, lineNumber, prefix);
 
       // Check if the renderer uses dangerouslySetInnerHTML (common with Prism, highlight.js, etc.)
       const htmlContent = highlighted?.props?.dangerouslySetInnerHTML?.__html;
@@ -868,7 +870,7 @@ class DiffViewer extends React.Component<
     } else if (hasWordDiff) {
       content = this.renderWordDiff(rest, this.props.renderContent);
     } else if (this.props.renderContent && typeof rest === "string") {
-      content = this.props.renderContent(rest);
+      content = this.props.renderContent(rest, lineNumber, prefix);
     } else {
       content = rest;
     }
