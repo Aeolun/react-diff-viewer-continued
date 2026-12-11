@@ -155,7 +155,7 @@ See [JSON and YAML diffing](#json-and-yaml-diffing) for more details.
 
 ## Syntax Highlighting
 
-Syntax highlighting is a bit tricky when combined with diff. Here, React Diff Viewer provides a simple render prop API to handle syntax highlighting. Use `renderContent(content: string) => JSX.Element` and your favorite syntax highlighting library to achieve this.
+Syntax highlighting is a bit tricky when combined with diff. Here, React Diff Viewer provides a simple render prop API to handle syntax highlighting. Use `renderContent(content: string, lineNumber?: number | null | undefined, prefix?: LineNumberPrefix) => JSX.Element` and your favorite syntax highlighting library to achieve this.
 
 An example using [Prism JS](https://prismjs.com)
 
@@ -194,7 +194,7 @@ if(a === 10) {
 `;
 
 class Diff extends PureComponent {
-  highlightSyntax = (str) => (
+  highlightSyntax = (str, lineNumber, prefix) => (
     <pre
       style={{ display: 'inline' }}
       dangerouslySetInnerHTML={{
@@ -443,7 +443,7 @@ if(a === 10) {
 `;
 
 class Diff extends PureComponent {
-  highlightSyntax = (str) => (
+  highlightSyntax = (str, lineNumber, prefix) => (
     <span
       style={{ display: 'inline' }}
       dangerouslySetInnerHTML={{
