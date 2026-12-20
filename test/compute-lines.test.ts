@@ -31,6 +31,37 @@ function generateLargeString(lines: number): string {
 }
 
 describe("Testing compute lines utils", (): void => {
+  it("keeps blank additions in order when pairing changed lines", () => {
+    const { lineInformation } = computeLineInformation(
+      "a\nb\n",
+      "\nA\nC\n",
+      true,
+    );
+
+    expect(lineInformation.map(({ right }) => [right.lineNumber, right.value])).toEqual([
+      [1, ""],
+      [2, "A"],
+      [3, "C"],
+    ]);
+  });
+
+  it("pairs a blank YAML addition with word diffs enabled", () => {
+    const { lineInformation, diffLines } = computeLineInformation(
+      "a: 1\n",
+      "\n",
+      false,
+      DiffMethod.YAML,
+    );
+
+    expect(diffLines).toEqual([0]);
+    expect(lineInformation).toMatchObject([
+      {
+        left: { lineNumber: 1, value: [{ value: "a: 1" }] },
+        right: { lineNumber: 1, value: [] },
+      },
+    ]);
+  });
+
   it("It should not avoid trailing spaces", (): void => {
     const oldCode = `test
 

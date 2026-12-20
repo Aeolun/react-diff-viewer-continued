@@ -492,18 +492,17 @@ const computeLineInformation = (
     diffIndex: number,
     added?: boolean,
     removed?: boolean,
-    evaluateOnlyFirstLine?: boolean,
+    isPairedLine?: boolean,
   ): LineInformation[] => {
-    const lines = constructLines(value);
+    // A paired line was already split from a change. An empty string here
+    // represents a blank line, not an empty change.
+    const lines = isPairedLine ? [value] : constructLines(value);
 
     return lines
       .map((line: string, lineIndex): LineInformation | undefined => {
         const left: DiffInformation = {};
         const right: DiffInformation = {};
-        if (
-          ignoreDiffIndexes.includes(`${diffIndex}-${lineIndex}`) ||
-          (evaluateOnlyFirstLine && lineIndex !== 0)
-        ) {
+        if (ignoreDiffIndexes.includes(`${diffIndex}-${lineIndex}`)) {
           return undefined;
         }
         if (added || removed) {
@@ -520,7 +519,7 @@ const computeLineInformation = (
             const nextDiff = diffArray[diffIndex + 1];
             if (nextDiff?.added) {
               const nextDiffLines = constructLines(nextDiff.value)[lineIndex];
-              if (nextDiffLines) {
+              if (nextDiffLines !== undefined) {
                 const nextDiffLineInfo = getLineInformation(
                   nextDiffLines,
                   diffIndex,
@@ -568,7 +567,8 @@ const computeLineInformation = (
                     const computedDiff = computeDiff(
                       line,
                       rightValue as string,
-                      lineCompareMethod,
+                      // jsdiff has no diffYaml. Match the deferred word diff.
+                      lineCompareMethod === DiffMethod.YAML ? DiffMethod.CHARS : lineCompareMethod,
                     );
                     right.value = computedDiff.right;
                     left.value = computedDiff.left;
@@ -582,7 +582,7 @@ const computeLineInformation = (
             right.type = DiffType.ADDED;
             right.value = line;
           }
-          if (countAsChange && !evaluateOnlyFirstLine) {
+          if (countAsChange && !isPairedLine) {
             if (!diffLines.includes(counter)) {
               diffLines.push(counter);
             }
@@ -607,7 +607,7 @@ const computeLineInformation = (
           diffLines.push(counter);
         }
 
-        if (!evaluateOnlyFirstLine) {
+        if (!isPairedLine) {
           counter += 1;
         }
         return { right, left };
